@@ -1,0 +1,24 @@
+# A Layout Engine project: `le install` builds Layout Engine with these
+# extensions into .le/, and `le shell` runs it.
+
+[project]
+name = "opto"
+
+[layout_engine]
+github = "SynthoSilicon/layout_engine"
+# The commit sta is built and tested with: move them together.
+rev = "078c14ea19640c2ecca9b96e1b8354febfa4ea42"
+allow_unsigned = true
+
+[build]
+type = "Release"
+
+[extensions]
+# The extension is this repository's root, so dependents can pin it by GitHub rev.
+opto = { path = "." }
+# sta isn't at its repository's root, where le looks in a GitHub source, so it
+# is a git submodule: its commit is the pin.
+sta = { path = "third_party/sta/sta" }
+# What sta's own le_project.toml pins.
+liberty = { github = "SynthoSilicon/liberty", rev = "72633b1ed28a1558e58692a4f266b678ae1d097f", allow_unsigned = true }
+upf = { github = "SynthoSilicon/upf", rev = "a1e9e62a9570355a69bbcd06ac489a842fca66fd", allow_unsigned = true }

@@ -1,0 +1,19 @@
+[extension]
+name = "opto"
+version = "0.1.0"
+prefix = "Opto"
+description = "Optimization commands, each keeping the design logically equivalent"
+
+[compatibility]
+layout_engine = ">=0.3, <0.4"
+extension_api = 1
+
+[dependencies]
+liberty = ">=0.1, <0.2"
+sta = ">=0.1, <0.2"
+upf = ">=0.1, <0.2"
+
+[contents]
+cmake = "le_extension.cmake"
+tcl_procs = ["tcl/opto.tcl"]
+tcl_tests = ["tests/tcl/simplify_test.tcl"]
