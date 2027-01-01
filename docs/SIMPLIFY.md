@@ -51,7 +51,11 @@ net of the cell that drives the signal.
 
 The command says how many stay, and why:
 
-- the library says `dont_touch`, or that the cell does more: a level
+- the cell is marked `dont_touch` or `size_only`, as by
+  `update_instance <cell> -dont_touch true`. A block marked `dont_touch` keeps every
+  cell below it, in every place it has, also when the current schematic is inside it.
+  The pins of a marked cell can still move to another net, as when the buffer before it goes
+- its library says `dont_touch`, or that the cell does more: a level
   shifter, an isolation, always-on or retention cell, a pad
 - a timing constraint or the power intent names the cell, its pins or its output net, as
   a clock's source or the point of an exception. Without the cell it would

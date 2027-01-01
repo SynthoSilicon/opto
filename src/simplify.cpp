@@ -24,6 +24,8 @@ namespace opto
         {
         case Kept::asked:
             return "as asked";
+        case Kept::marked:
+            return "marked dont_touch or size_only, or inside a block that is marked dont_touch";
         case Kept::special:
             return "the library says not to touch it, or that it does more than buffer";
         case Kept::named:
@@ -102,14 +104,15 @@ namespace opto
             return found;
         }
 
-        // Every Schematic below and with the one of a kept block.
-        void keep_below(const le::Root &root, le::SchematicId schematic, IdSet<le::SchematicId> &kept)
+        using KeptSchematics = std::unordered_map<le::SchematicId, Kept>;
+
+        // Every Schematic below and with the one of a kept block. One that is in `kept` has all those below it there too.
+        void keep_below(const le::Root &root, le::SchematicId schematic, Kept why, KeptSchematics &kept)
         {
-            if (!root.get_schematic(schematic) || kept.contains(schematic))
+            if (!root.get_schematic(schematic) || !kept.try_emplace(schematic, why).second)
                 return;
-            kept.insert(schematic);
             for (const le::InstanceId id : root.get_schematic_instances(schematic))
-                keep_below(root, root.get_design_schematic(root.get_instance(id)->reference_design), kept);
+                keep_below(root, root.get_design_schematic(root.get_instance(id)->reference_design), why, kept);
         }
 
         class Reader
@@ -135,9 +138,19 @@ namespace opto
                     if (!cell)
                         return std::unexpected(cell.error());
                     if ((*cell)->block.valid())
-                        keep_below(root_, (*cell)->block, keep_all_);
+                        keep_below(root_, (*cell)->block, Kept::asked, keep_all_);
                 }
                 return {};
+            }
+
+            // Keeps what is inside each block marked dont_touch. A mark anywhere in the session counts, as one
+            // above the current schematic covers what is in it too.
+            void keep_marked()
+            {
+                root_.for_each_instance_id([&](le::InstanceId id) {
+                    if (const le::InstanceData *instance = root_.get_instance(id); instance->dont_touch)
+                        keep_below(root_, root_.get_design_schematic(instance->reference_design), Kept::marked, keep_all_);
+                });
             }
 
             // Reads `schematic` and those below it, each once.
@@ -156,7 +169,10 @@ namespace opto
                     const auto module = Module::read(root_, cells_, schematic, numbers_, &observed);
                     if (!module)
                         return std::unexpected(module.error());
-                    work.plan = plan(root_, *module, {.named = named_, .physical = physical_, .keep = keep_, .keep_all = keep_all_.contains(schematic), .join_ports = join_ports_});
+                    PlanInput input{.named = named_, .physical = physical_, .keep = keep_, .keep_all = std::nullopt, .join_ports = join_ports_};
+                    if (const auto kept = keep_all_.find(schematic); kept != keep_all_.end())
+                        input.keep_all = kept->second;
+                    work.plan = plan(root_, *module, input);
                     if (!work.plan.empty())
                         work.before = observed.signature(*module);
                     for (const Index r : work.plan.remove)
@@ -191,7 +207,7 @@ namespace opto
             Named named_;
             IdSet<le::NetId> physical_;
             IdSet<le::InstanceId> keep_;
-            IdSet<le::SchematicId> keep_all_;
+            KeptSchematics keep_all_;
             std::vector<Index> numbers_;
             std::unordered_map<le::SchematicId, Index> at_;
         };
@@ -210,6 +226,7 @@ namespace opto
             Reader reader(root, cells, options);
             if (auto kept = reader.keep(options.keep); !kept)
                 return std::unexpected(kept.error());
+            reader.keep_marked();
             if (auto read = reader.read(top, design.modules); !read)
                 return std::unexpected(read.error());
             reader.count_places(design.modules);

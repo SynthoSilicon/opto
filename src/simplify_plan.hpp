@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -44,8 +45,8 @@ namespace opto
         /// @brief Nets that a layout's ports name.
         const IdSet<le::NetId> &physical;
         const IdSet<le::InstanceId> &keep;
-        /// @brief Keep every cell of this Schematic.
-        bool keep_all = false;
+        /// @brief Keep every cell of this Schematic, for this reason.
+        std::optional<Kept> keep_all;
         bool join_ports = false;
     };
 

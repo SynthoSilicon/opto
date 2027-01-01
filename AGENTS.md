@@ -291,6 +291,9 @@ Each has a page in `docs/`; `docs/SIMPLIFY.md` is the first.
   - says what it costs, as big-O and as measured by `tools/bench.py`, in its
     page. Measure before and after a change for speed.
   - is one undo step, and an error changes nothing.
+  - leaves an instance marked `dont_touch`, with everything inside it, as it is,
+    and only exchanges a `size_only` one for another size of the same cell. Layout
+    Engine's edits refuse neither.
 - **Names, options and reports** are opto's own, not another tool's.
 - **Files:** `cells` (what a library cell and its pins are: the only one to ask
   Liberty what a cell does), `module` (one Schematic's nets, drivers and
