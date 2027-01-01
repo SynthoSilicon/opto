@@ -1,0 +1,313 @@
+# AGENTS.md
+
+Instructions for AI coding agents working on `opto`, a Layout Engine
+extension. `CLAUDE.md` points here.
+
+<!-- le:sdk 0.3.1 begin -->
+## Layout Engine extension SDK (Layout Engine 0.3.1)
+
+`le` writes this section, between the `le:sdk` markers, and rewrites it
+when the project moves to another Layout Engine version. Don't edit it:
+put what you learn about this extension under "This extension" at the end,
+which `le` never touches.
+
+### What this is
+
+Layout Engine is a C++23 EDA layout tool: it reads LEF/DEF and
+SystemVerilog into an in-memory database, draws it in a Dear ImGui window
+and edits it from a Tcl shell, `le_shell`. An extension adds its own C++,
+database classes, Tcl commands, GUI, design-view overlays and data files,
+kept in its own directory and built into Layout Engine: there is no
+binary plugin interface.
+
+- **Script extension:** Tcl procs and data files only; needs no compiler.
+- **Compiled extension:** C++ too. Its manifest's `[contents]` has `cmake`
+  (and `schema` if it adds database classes). Without `schema` it builds
+  against a release's prebuilt SDK: only the extensions compile, then
+  `le_shell` relinks. With `schema` Layout Engine is rebuilt from source
+  with it, which takes far longer: add database classes only when the
+  task needs data saved in the design.
+
+This SDK supports every feature below in every extension, whatever it
+started from. Add what the task needs.
+
+### Before changing anything
+
+1. Read `le_extension.toml`: the name, prefix, versions, and in
+   `[contents]` what the extension has (`cmake`, `schema`, `migrations`,
+   `tcl_procs`, `tcl_tests`, `resources`). If there's a `cmake` file, read
+   its `le_add_extension()` call for the C++, Tcl and GUI sources.
+2. Read the existing sources and tests before adding to them, and follow
+   their patterns.
+3. Read the full SDK reference's section for the feature you're adding
+   (below). Don't guess an API: check the header.
+
+### References
+
+- **The full SDK reference:** `docs/EXTENSION_SDK.md` for Layout Engine
+  0.3.1. It's in the project's Layout Engine: the `[layout_engine]`
+  `path` in `le_project.toml`, `.le/src/layout_engine/` when it's built
+  from GitHub, or `.le/sdk/` when the project builds on the prebuilt SDK
+  (whose headers are under `.le/sdk/include/`, the same paths as below).
+  Online:
+  https://github.com/SynthoSilicon/layout_engine/blob/v0.3.1/docs/EXTENSION_SDK.md
+- **The public headers**, in that source's `src/extension/le/`:
+  `extension.hpp` (registry, `ExtensionContext`, views),
+  `extension_tcl.hpp`, `extension_gui.hpp`, `extension_overlay.hpp`; and
+  `src/api/views.hpp` for every `ReadView`/`WriteView` member. Only what
+  the reference's "What's public" lists is the SDK; anything else in
+  Layout Engine can change in any release.
+- **Working examples of every feature:**
+  `le new-extension opto_example --template full --directory <a scratch directory>`
+  writes an extension with one of everything, each part explained in
+  comments: a database class drawn in the layout, undoable edits, Tcl
+  commands, a GUI window, menu item, toolbar button, shortcut, settings,
+  a mode with its own icon, an overlay, a mutation listener, a resource, and C++ and Tcl tests. Copy
+  its patterns, renamed to `opto`/`Opto`; never add the scratch copy
+  to the project.
+- **Tcl commands:** `help` and `man <command>` in `le_shell`, and
+  `docs/TCL_COMMANDS.md` beside the SDK reference.
+
+### Commands
+
+`le` works in a project: a directory whose `le_project.toml` names a
+Layout Engine and its extensions. Run these there, with this extension
+added (`le add opto --path <this directory>`).
+
+| Command | Does |
+|---|---|
+| `le test opto` | Builds what changed, then runs this extension's C++, generated and Tcl tests. Run it after every change. |
+| `le shell` | Rebuilds if anything changed, then runs `le_shell` with the extension loaded. |
+| `le makemigration opto --name <what_changed>` | Drafts the next schema migration (see Database classes). Add `--non-interactive` to leave renames as TODOs instead of asking. |
+| `le check <file.led>` | Whether a saved design opens with this build. |
+| `le doctor` | What this machine lacks to build the project. |
+
+The build tree is `.le/build` (`compile_commands.json` is there). With no
+project yet: `le init --layout-engine-path <a Layout Engine checkout>`
+(or plain `le init` for a signed Layout Engine release), then `le add`.
+
+### Rules
+
+- **Names.** Every database class, purpose name and label starts with the
+  prefix (`OptoMarker`, `OPTO_MARKER`, `optoMarker`); every Tcl command
+  starts with its snake_case form (`opto_...`). C++ symbols, targets and the
+  install directory use the name: `le_ext_opto_register`,
+  `opto_core`, `ext/opto/`. Never redefine a Layout Engine command.
+- **State** lives in `ExtensionContext::data<T>()` (per session, per
+  extension and type), never in globals or statics: `le_shell` and the
+  `le_tcl` module each link their own copy of the extension. State that
+  more than one thread uses (overlays on the render thread, GUI callbacks
+  on the GUI thread, Tcl commands, settings and listeners on the console
+  thread) goes through `with_data<T>()` everywhere.
+- **Edits** go through a `WriteView`'s generated `create_<type>`,
+  `update_<type>` and `delete_<type>` (validated, recorded for undo,
+  reported to listeners) inside `ctx.write(label)` or
+  `ctx.transaction(label)`, one undo step per user action. Call
+  `view.fail()` when the operation fails: its edits roll back.
+  `unrecorded_root()` is for bulk imports only (not validated, not
+  undoable).
+- **Locks.** A view holds the session lock. Never open a second view, or
+  call `ctx.current_*()`, `ctx.write(label)` or `ctx.transaction()`, while
+  one is open on the same thread: it deadlocks (a debug build aborts). Use
+  the open view's members, and keep views short.
+- **Errors** are values: `std::expected<T, std::string>`, `std::optional`
+  or a null pointer from a lookup (`root.get_<type>(id)` returns `T*`). Don't
+  throw for expected failures.
+- **Units.** The database stores lengths in dbu. Convert with
+  `view.units()` (`to_dbu`, `to_um`; an error until a Technology is read),
+  and build shapes in microns with `view.build_shape(owner)`. Tcl commands
+  take lengths in microns. Fields of type `time`, `capacitance`,
+  `resistance`, `voltage`, `current`, `power` and `frequency` are SI
+  doubles in C++ (and in a field's `example`), but Tcl, `-filter` and
+  `get_properties` use the session's user units (ns, pF, kohm, V, mA, mW,
+  MHz by default; `view.set_user_units`, Tcl `set_user_units`,
+  `report_units`). They must be on a pooled class; a list of one (also a
+  `shared_array`) converts every element.
+- **Bool fields in `-filter`** compare with `== true` or `== false`
+  (`1`/`0`, any case; another literal or operator is an error), or stand
+  alone: `{.flag}` means `== true`, `{!.flag}` the opposite. Through a
+  list, `.pins.flag` holds if any pin's does, so `!.pins.flag` means no
+  pin's does. `get_properties` returns them as `true`/`false`, and so do
+  commands that return a bool: in a script test `if {$x}` or
+  `$x == true`, not `$x == 1`. C++ sees `PropertyValue::Type::BOOL`.
+- **Unset optional fields** read as `{}` in `get_properties`, not 0,
+  and in `-filter` equal only `{}` (`.load == {}`; `!=` a value matches
+  them, `<`/`>` never do). In C++ their `PropertyValue` is
+  `Type::NONE` (`has_value()` is false). `update_<type> -<field> {}`
+  unsets one (C++: `<Type>Changes{.clear_<field> = true}`).
+- **Core classes are read-only to an extension.** To attach data to a
+  Layer, Net, Placement and so on, make a class of your own with `parent=`
+  on theirs.
+  Parasitics live in the core `RcCorner` and `NetParasitics` classes
+  (Layout Engine's `docs/PARASITICS.md`), which extractors write and
+  timers read: don't define your own. Build one with `<le/parasitics.hpp>`'s
+  `le::ext::ParasiticsBuilder` (`add_node`, `add_pin`/`add_port`,
+  `add_resistor`, `add_capacitor`, `add_coupling`, then `create(view, ...)`
+  or `data(...)` for a batch); `add_coupling(node, farads)` is for neighbours
+  that aren't known, and leaves `cc_other` unset. Core reads and writes SPEF too: Tcl
+  `read_spef`/`write_spef`, C++ `view.read_spef(path, {.corner = "cworst"})`
+  and `view.write_spef(path, corner)`.
+  Global routes live in the core `GlobalRoute` class (Layout Engine's
+  `docs/GLOBAL_ROUTES.md`), which global routers write and RC estimators
+  read: build one with `<le/global_route.hpp>`'s `le::ext::GlobalRouteBuilder`
+  (`add_wire`, `add_via`, then `create(view, ...)` or `data(...)`).
+- **Compile options.** Every target compiles with `-Werror=return-type`.
+  The core library (`CORE_SOURCES`) must not depend on Tcl or the GUI.
+- **Tests** are written with the code they cover, not after, and
+  `le test opto` passes before you finish.
+- **The API version.** The register function's
+  `static_assert(LE_EXTENSION_API_VERSION == N, ...)` and the manifest's
+  `[compatibility] extension_api` must both be the version you write
+  against; `layout_engine` in `[compatibility]` should cover the version
+  you build with.
+
+### Adding a feature
+
+What to add where, and the traps. Before writing any of these, read its
+section of the full SDK reference (in quotes): this list isn't enough to
+write one from.
+
+- **C++** ("`le_extension.cmake`", "Registration"): add
+  `cmake = "le_extension.cmake"` to `[contents]`, and call
+  `le_add_extension(opto CORE_SOURCES src/opto.cpp CORE_INCLUDE include
+  TESTS tests/opto_test.cpp)`, all paths inside this directory. A core source
+  defines `void le_ext_opto_register(le::ext::Registry &registry)` with
+  the `static_assert` above. Public headers go under `include/opto/`,
+  third-party libraries in `LINK`.
+- **Parallelism:** oneTBB through `LINK le::tbb`, never your own threads, so
+  `set_max_concurrency` caps your loops too.
+- **Database classes** ("Database classes"): `schema = "schema_ext.py"` in
+  `[contents]`, defining `VERSION` and `extend(schema)`. Layout Engine's
+  `docs/SCHEMA.md` lists the field types and options. Every field
+  `create_<type>` takes needs an `example` that differs from its default, or
+  the build fails. For imported or computed data use `persistent=False` and
+  `undoable=False`; `registry.add_create_check`/`add_update_check`/
+  `add_delete_check` add your own validation; `view.create_<type>_batch`
+  makes many objects as one edit; `shared_array=True` stores a numeric table
+  many objects share. After adding, changing or removing a persistent class
+  or field:
+  - before the version's snapshot is committed or released: delete
+    `schema_history/<VERSION>.json` and rebuild to re-record it;
+  - after: bump `VERSION`, run `le makemigration`, review the migration in
+    `migrations/`, rebuild, and commit `schema_ext.py`, the new
+    `schema_history/` snapshot, the migration and a golden `.led` file for
+    the new version together. Never delete or regenerate an earlier
+    version's.
+- **Geometry, and drawing it** ("Database classes": owning shapes, drawing
+  them): a class owns Shapes through an `owner=True` child list, and
+  `render=Render(...)` draws them in the Layout view.
+- **Tcl commands** ("Tcl commands"): C++ in `TCL_SOURCES` taking and
+  returning plain C types and never throwing, SWIG declarations in
+  `TCL_SWIG`, and a proc in a `tcl_procs` file that calls
+  `register_command_help` right after its definition (help, completion, and
+  all-or-nothing rollback). What SWIG can't express goes in
+  `le_ext_opto_init_tcl` with `TCL_INIT`. A script extension writes only
+  the proc.
+- **Object tokens and occurrences** ("Tcl commands"): take objects as tokens
+  (`layer:M1`, `opto_marker:a`) and use `view.resolve_token<le::NetId>(token)`.
+  A Schematic is stored once per Design, so `pin:u1/a/Y` and `pin:u2/a/Y` are
+  one `PinId`: when the placement matters, use
+  `view.resolve_occurrence_token(token)`, pass its `le::Occurrence` on, and
+  store it in an `occurrence=True` field. `inverse="opto_probes"` on a
+  reference keeps the list of objects that name a target; change that field
+  only through `update_`.
+- **Connectivity** ("Connectivity across hierarchy"): never flatten the
+  design yourself; `view.connectivity(top)` gives a shared
+  `le::FlatConnectivity`. Let the `shared_ptr` go before anything writes, and
+  never keep it in `data<T>()`, a member or a capture: one still held makes
+  the next read copy the whole snapshot. Keep `version()` and ask
+  `changes_since(version)` instead. A net's non-default rule and shield nets
+  are on each `Net` segment; for a Route, use `le::routing_rule` and
+  `le::routing_shield_nets`. A wire's width is `le::wire_width`, which
+  follows the rule: never keep it.
+- **Routed wires** ("Shape operations"): store a route's horizontal and
+  vertical paths and its vias as Wires, not Shapes: `le::shape_to_wire`, then
+  `create_wire`, or `set_wire_shape` to change one.
+- **GUI** ("GUI", "Modes", "Your own icons"): `GUI_SOURCES` define
+  `void le_ext_opto_register_gui(le::ext::GuiRegistry &registry)`:
+  `add_window`, `add_menu_item`, `add_toolbar_button`, `add_key_binding`,
+  `add_font`, `add_settings_panel`, and `add_mode` for an interactive tool
+  (also named in the core sources with `Registry::add_mode`); `GUI_ICONS` for
+  your own icons. `read()` never waits, and gives an invalid view while an
+  edit runs, so draw from `with_data<T>()`; change the design only with
+  `ctx.run_tcl_command("opto_...")`.
+- **Computed properties** ("Computed properties"): `registry.add_property`,
+  for a value that changes too often to store. Its name starts with `opto_` on
+  a class you don't own. The getter runs on every read under the reader's
+  lock: only read, keep it cheap, and use the view it's given
+  (`ctx.read()`, `ctx.write()`, `ctx.transaction()` and `ctx.current_*()`
+  deadlock there). Never open a view inside a `with_data<T>()` callback on
+  state a getter reads.
+- **Overlays** ("Drawing on the design view"): `registry.add_overlay`. It runs
+  on the render thread, under a shared lock, on every mouse move: read only,
+  quickly, no `read()`/`write()`. Call `request_redraw()` when only your own
+  state changed.
+- **Settings** ("GUI": settings): `registry.add_settings`, versioned; `load`
+  migrates older ones.
+- **Reacting to changes** ("Being told when the database changes"):
+  `registry.add_mutation_listener`, called with no lock held after a change:
+  once for a whole typed line, or sooner if an extension's command or
+  `ctx.read()`/`write()` follows an edit in it, so what your listener keeps
+  is up to date in every view you open. Never open a view inside
+  `with_data<T>()` if the listener uses that `T`: it deadlocks. With
+  `event.replay` (undo, redo or a rollback) update only your own state;
+  don't edit.
+- **Selection, the view, files and reports** ("Selection, the design view,
+  rulers and files"): members of the views, `le::ReportTable` included.
+- **Resources:** data files listed in `resources` install under
+  `ext/opto/` in a bundle, with any `LICENSE` and `NOTICE` files.
+- **Dependencies** ("The manifest"): another extension in `[dependencies]`
+  loads first and its core library is linked for you. Include its public
+  headers, and reach its state with `ctx.other("dep_ext")`, preferably
+  through its own API.
+
+### Tests
+
+- C++: GoogleTest in `TESTS`, built as `opto_tests` and reported as
+  `opto.<Suite>.<Test>`. Make sessions with `le::Session`, call
+  `le::ext::register_all()` before testing anything registered, and use
+  `le::ext::ExtensionContext(session.handle(), "opto")`.
+- Generated: database classes get `opto_generated_tests` from their
+  fields' examples (create/delete/undo/redo, and each field's update).
+- Tcl: each `tcl_tests` script runs through `le_shell` with every
+  extension loaded; it passes if it finishes and fails on an error.
+- Scratch files must be unique to the test process (put the process id in
+  the name): tests run in parallel, and other builds may run them at the
+  same time.
+<!-- le:sdk end -->
+
+## This extension
+
+opto's commands are small optimization steps that a user's own flow calls.
+Each has a page in `docs/`; `docs/SIMPLIFY.md` is the first.
+
+- **Every command:**
+  - keeps the design logically equivalent, and checks that it did before it
+    finishes (`equivalence`), on the netlist as it then is. A difference is an
+    error, which rolls everything back.
+  - prints the table of `Progress` rows through `Meter`, each row as soon as it
+    is known, and lets the user say how often to time the design: a timing
+    update can take far longer than the command.
+  - says what it costs, as big-O and as measured by `tools/bench.py`, in its
+    page. Measure before and after a change for speed.
+  - is one undo step, and an error changes nothing.
+- **Names, options and reports** are opto's own, not another tool's.
+- **Files:** `cells` (what a library cell and its pins are: the only one to ask
+  Liberty what a cell does), `module` (one Schematic's nets, drivers and
+  repeaters as arrays), `equivalence`, `references` (what constraints and the
+  power intent name), `physical` (routes and parasitics of changed nets),
+  `meter` (timing and the table's rows), `simplify_plan` (what goes, one Schematic at a
+  time) and `simplify` (the whole command).
+- **`reference_fields.hpp`** lists every schema field that names a pin, net or
+  cell. When sta or upf gets a new one, `Constraints.AreAllKnown` fails: put it in
+  the list that says what removing a cell it names should do.
+- **A Schematic is shared** by every place of its block, so an edit in it
+  changes them all: count by place, decide once.
+- **No view is open** when the progress listener is called or sta is asked:
+  sta opens its own. So a command checks that nothing else edited the netlist
+  in between.
+- **Nothing is saved between runs**: each one reads the netlist again.
+- **sta is a git submodule** (`third_party/sta`), as `le` can't take an extension from a
+  subdirectory of a GitHub repository. `le install` rewrites its `AGENTS.md`:
+  don't commit that. `le_project.toml` pins what sta's own project does; move
+  them together.
