@@ -77,6 +77,15 @@ expect "all kept" $removed 0
 expect "no scenario" [get_sta_scenarios] {}
 if {![string match "*6 kept: as asked*no timing in the table: there is no active scenario*" $text]} {error "got: $text"}
 
+# Marked cells stay without being listed. There is no technology here, which marking doesn't need.
+foreach {cell mark} {cb1 -dont_touch cb2 -size_only b1 -dont_touch i1 -size_only i2 -dont_touch b2 -size_only} {
+    update_instance instance:$cell $mark true
+}
+set text [printed {set removed [opto_simplify -no_timing]}]
+expect "marked cells kept" $removed 0
+if {![string match "*6 kept: marked dont_touch or size_only*" $text]} {error "got: $text"}
+foreach cell [get_instances] {update_instance $cell -dont_touch false -size_only false}
+
 sta_bind -top design:top
 sta_sdc_eval {
     create_clock -name c -period 0.3 [get_ports clk]

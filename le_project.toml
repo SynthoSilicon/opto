@@ -7,7 +7,7 @@ name = "opto"
 [layout_engine]
 github = "SynthoSilicon/layout_engine"
 # The commit sta is built and tested with: move them together.
-rev = "078c14ea19640c2ecca9b96e1b8354febfa4ea42"
+rev = "a085b6a7f448753971c86b3a7fa091c56e1a6ce0"
 allow_unsigned = true
 
 [build]
