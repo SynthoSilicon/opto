@@ -15,7 +15,7 @@ namespace opto::test
         class Simulator
         {
         public:
-            Simulator(const le::Root &root, const liberty::CompiledLibrary &library, std::uint64_t seed) : root_(root), library_(library), seed_(seed) {}
+            Simulator(const le::Root &root, const le::liberty::CompiledLibrary &library, std::uint64_t seed) : root_(root), library_(library), seed_(seed) {}
 
             // The value of every register input and output port below `top`, by path.
             std::map<std::string, std::uint64_t> observe(le::SchematicId top)
@@ -45,7 +45,7 @@ namespace opto::test
                 return net;
             }
 
-            const liberty::CompiledCell *cell(le::InstanceId id) const { return library_.cell(root_.get_design(root_.get_instance(id)->reference_design)->name); }
+            const le::liberty::CompiledCell *cell(le::InstanceId id) const { return library_.cell(root_.get_design(root_.get_instance(id)->reference_design)->name); }
 
             Place &block(Place &place, le::InstanceId id)
             {
@@ -85,7 +85,7 @@ namespace opto::test
                     {
                         const le::InstanceId id = root_.get_pin(pin)->instance;
                         const std::string &name = root_.get_pin(pin)->name;
-                        if (const liberty::CompiledCell *c = cell(id))
+                        if (const le::liberty::CompiledCell *c = cell(id))
                         {
                             const auto driver = std::ranges::find_if(c->pins, [&](const auto &p) { return p.name == name && p.direction == le::LibertyPinDirection::OUTPUT; });
                             if (driver == c->pins.end())
@@ -125,7 +125,7 @@ namespace opto::test
             {
                 for (const le::InstanceId id : root_.get_schematic_instances(place.schematic))
                 {
-                    const liberty::CompiledCell *c = cell(id);
+                    const le::liberty::CompiledCell *c = cell(id);
                     if (!c)
                         visit(block(place, id), out);
                     else if (c->register_class != le::LibertyRegisterClass::NONE)
@@ -145,7 +145,7 @@ namespace opto::test
             }
 
             const le::Root &root_;
-            const liberty::CompiledLibrary &library_;
+            const le::liberty::CompiledLibrary &library_;
             std::uint64_t seed_;
         };
 
@@ -229,8 +229,7 @@ namespace opto::test
                 const auto values = [&]
                 {
                     const le::ext::ReadView view = n.ctx.read();
-                    auto other = n.ctx.other("liberty");
-                    const auto libraries = liberty::libraries(*other, view.root());
+                    const auto libraries = view.liberty_libraries();
                     return Simulator(view.root(), *libraries->libraries().front(), 1).observe(n.top);
                 };
                 const auto before = values();

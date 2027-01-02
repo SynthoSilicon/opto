@@ -7,8 +7,7 @@
 #include "references.hpp"
 #include "simplify_plan.hpp"
 
-#include <liberty/compiled.hpp>
-#include <liberty/session.hpp>
+#include <le/liberty.hpp>
 
 #include <algorithm>
 #include <format>
@@ -96,12 +95,9 @@ namespace opto
             std::vector<Part> parts;
         };
 
-        std::expected<std::shared_ptr<const liberty::CompiledLibraries>, std::string> libraries(le::ext::ExtensionContext &ctx, const le::Root &root)
+        std::expected<std::shared_ptr<const le::liberty::CompiledLibraries>, std::string> libraries(const le::ext::ReadView &view)
         {
-            auto liberty_ctx = ctx.other("liberty");
-            if (!liberty_ctx)
-                return std::unexpected(liberty_ctx.error());
-            auto found = liberty::libraries(*liberty_ctx, root);
+            auto found = view.liberty_libraries();
             if (!found || found->libraries().empty())
                 return std::unexpected(std::string("no Liberty library is loaded, so which cells are buffers and inverters isn't known"));
             return found;
@@ -215,13 +211,13 @@ namespace opto
             std::unordered_map<le::SchematicId, Index> at_;
         };
 
-        std::expected<Design, std::string> read_design(le::ext::ExtensionContext &ctx, const le::ext::ReadView &view, const SimplifyOptions &options)
+        std::expected<Design, std::string> read_design(const le::ext::ReadView &view, const SimplifyOptions &options)
         {
             const le::Root &root = view.root();
             const le::SchematicId top = view.current_schematic();
             if (!root.get_schematic(top))
                 return std::unexpected(std::string("there is no current schematic"));
-            const auto compiled = libraries(ctx, root);
+            const auto compiled = libraries(view);
             if (!compiled)
                 return std::unexpected(compiled.error());
             Cells cells(root, *compiled);
@@ -324,6 +320,9 @@ namespace opto
                     view_.reset(new le::ext::WriteView(ctx_.write("opto_simplify")));
                     if (!untouched(view_->root().change_log(), as_read_))
                         return std::unexpected(std::string("something else changed the netlist meanwhile"));
+                    // Layout Engine compiles the libraries again, and sta then times the whole design, if more
+                    // changed since they were last asked for than the change log holds.
+                    (void)view_->liberty_libraries();
                 }
                 return view_.get();
             }
@@ -410,7 +409,7 @@ namespace opto
         std::expected<void, std::string> check(le::ext::ExtensionContext &ctx, const Design &design)
         {
             const le::ext::ReadView view = ctx.read();
-            const auto compiled = libraries(ctx, view.root());
+            const auto compiled = libraries(view);
             if (!compiled)
                 return std::unexpected(compiled.error());
             Cells cells(view.root(), *compiled);
@@ -437,7 +436,7 @@ namespace opto
             std::uint64_t as_read = 0;
             {
                 const le::ext::ReadView view = ctx.read();
-                auto read = read_design(ctx, view, options);
+                auto read = read_design(view, options);
                 if (!read)
                     return std::unexpected(std::move(read.error()));
                 design = std::move(*read);
