@@ -130,6 +130,13 @@ namespace opto::test
             return ctx.read().root().get_pin_by_name(instance, name);
         }
 
+        void mark(const std::string &of, const le::InstanceChanges &marks, const std::string &module = "top")
+        {
+            const le::InstanceId instance = cell(of, module);
+            le::ext::WriteView view = ctx.write("mark");
+            EXPECT_TRUE(view.update_instance(instance, marks));
+        }
+
         // The cells of a module, by name.
         std::set<std::string> cells(const std::string &module = "top") const
         {

@@ -45,8 +45,12 @@ namespace opto
             // Why a cell can't go, whatever is around it.
             std::optional<Kept> fixed(const Repeater &r) const
             {
-                if (input_.keep_all || input_.keep.contains(r.instance))
+                if (input_.keep.contains(r.instance))
                     return Kept::asked;
+                if (input_.keep_all)
+                    return input_.keep_all;
+                if (const le::InstanceData *instance = root_.get_instance(r.instance); instance->dont_touch || instance->size_only)
+                    return Kept::marked;
                 if (r.cell->special)
                     return Kept::special;
                 const bool output = r.output() != none;

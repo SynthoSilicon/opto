@@ -370,6 +370,54 @@ EXPECT_NEAR(report.rows.front().area - report.rows.back().area, 9 * buffer_area(
         EXPECT_EQ(n.at("u2", "A", "leaf"), "i");
     }
 
+    TEST(Simplify, KeepsMarkedCells)
+    {
+        Netlist n(R"(module top(input a, input b, output z);
+            wire x, x1, x2, x3, i1, i2;
+            NAND2_X1 g1 (.A(a), .B(b), .Z(x));
+            BUF_X1 u1 (.A(x), .Z(x1));
+            BUF_X1 u2 (.A(x1), .Z(x2));
+            BUF_X1 u3 (.A(x2), .Z(x3));
+            INV_X1 v1 (.A(x3), .Z(i1));
+            INV_X1 v2 (.A(i1), .Z(i2));
+            NAND2_X1 g2 (.A(i2), .B(b), .Z(z));
+        endmodule)");
+        n.mark("u2", {.dont_touch = true});
+        n.mark("v1", {.size_only = true});
+        const SimplifyReport report = n.simplified();
+        EXPECT_EQ(report.buffers, 2u);
+        EXPECT_EQ(report.inverters, 0u);
+        EXPECT_EQ(Netlist::kept(report, Kept::marked), 2u);
+        EXPECT_EQ(n.cells(), (Names{"g1", "g2", "u2", "v1", "v2"}));
+        EXPECT_EQ(n.at("u2", "A"), "x");
+        EXPECT_EQ(n.at("v1", "A"), "x2");
+
+        n.mark("u2", {.dont_touch = false});
+        EXPECT_EQ(n.simplified().buffers, 1u);
+        n.mark("v1", {.size_only = false});
+        EXPECT_EQ(n.simplified().inverters, 2u);
+        EXPECT_EQ(n.cells(), (Names{"g1", "g2"}));
+    }
+
+    // Blocks are one netlist in every place, so a mark on one place covers the others.
+    TEST(Simplify, KeepsWhatIsInsideAMarkedBlock)
+    {
+        Netlist n(blocks);
+        n.mark("m2", {.dont_touch = true});
+        const SimplifyReport report = n.simplified();
+        EXPECT_EQ(report.buffers, 1u); // u1, which is in top
+        EXPECT_EQ(Netlist::kept(report, Kept::marked), 2u);
+        EXPECT_EQ(n.cells("leaf"), (Names{"g1", "u1", "u2"}));
+        {
+            le::ext::WriteView view = n.ctx.write("current");
+            ASSERT_TRUE(view.set_current_schematic(Netlist::schematic(view.root(), "middle")));
+        }
+        EXPECT_EQ(n.simplified().buffers, 0u); // the mark is above the current schematic
+
+        n.mark("m2", {.dont_touch = false, .size_only = true});
+        EXPECT_EQ(n.simplified().buffers, 4u); // size_only says nothing of what is inside
+    }
+
     // What is above the current schematic stays as it is.
     TEST(Simplify, StartsAtTheCurrentSchematic)
     {

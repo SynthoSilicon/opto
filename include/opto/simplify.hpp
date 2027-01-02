@@ -21,6 +21,7 @@ namespace opto
     enum class Kept : std::uint8_t
     {
         asked,        ///< SimplifyOptions::keep has it
+        marked,       ///< it is marked dont_touch or size_only, or is inside a block marked dont_touch
         special,      ///< its library says not to touch it, or that it does more (a level shifter, ...)
         named,        ///< a timing constraint or the power intent names it or its output net
         ports,        ///< two ports, or a port and a constant, would be on one net
@@ -32,7 +33,7 @@ namespace opto
         loop,         ///< a loop of buffers and inverters drives it
         block,        ///< its block would have no cells left
     };
-    inline constexpr std::size_t kept_count = 11;
+    inline constexpr std::size_t kept_count = 12;
     /// @brief What a report says of it, after "N kept: ".
     std::string_view describe(Kept why);
 
