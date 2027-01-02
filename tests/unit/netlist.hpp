@@ -1,11 +1,10 @@
 #pragma once
-// A session with the liberty extension's synthetic library and one design read
+// A session with Layout Engine's synthetic library and one design read
 // from Verilog text, and what the tests ask of it.
 
 #include "opto/simplify.hpp"
 
-#include <liberty/session.hpp>
-#include <liberty/store.hpp>
+#include <le/liberty.hpp>
 
 #include <gtest/gtest.h>
 
@@ -80,7 +79,7 @@ namespace opto::test
                 if (with_library)
                 {
                     const std::vector<std::string> paths{(liberty_data / library).string()};
-                    auto loaded = liberty::load_libraries(view, liberty::build_files(paths), paths);
+                    auto loaded = le::liberty::load_libraries(view, le::liberty::build_files(paths), paths);
                     EXPECT_TRUE(loaded) << (loaded ? "" : loaded.error().front().text);
                 }
                 const std::vector<std::string> files{(liberty_data / "cells.v").string(), file};

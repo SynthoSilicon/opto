@@ -7,7 +7,7 @@ name = "opto"
 [layout_engine]
 github = "SynthoSilicon/layout_engine"
 # The commit sta is built and tested with: move them together.
-rev = "a085b6a7f448753971c86b3a7fa091c56e1a6ce0"
+rev = "49d5edbf9b7d2350516670c8a5fcede265822020"
 allow_unsigned = true
 
 [build]
@@ -20,5 +20,4 @@ opto = { path = "." }
 # is a git submodule: its commit is the pin.
 sta = { path = "third_party/sta/sta" }
 # What sta's own le_project.toml pins.
-liberty = { github = "SynthoSilicon/liberty", rev = "07e8a20afc8e55307a904dcaa18113920ff1fee4", allow_unsigned = true }
 upf = { github = "SynthoSilicon/upf", rev = "a1e9e62a9570355a69bbcd06ac489a842fca66fd", allow_unsigned = true }

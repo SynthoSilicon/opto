@@ -8,7 +8,7 @@ equivalent, and checks that it did; prints the number of cells, their area and
 the design's slacks as it goes; and is one undo step.
 
 ```tcl
-liberty_read cells.lib
+read_liberty cells.lib
 read_verilog -netlist -library top cells.v top.v
 link
 current_schematic [get_schematics -of design:top]
@@ -35,7 +35,7 @@ installed:
 git clone --recurse-submodules https://github.com/SynthoSilicon/opto
 cd opto
 le doctor          # what this machine lacks
-le install         # builds Layout Engine with opto, sta, liberty and upf into .le/
+le install         # builds Layout Engine with opto, sta and upf into .le/
 le test opto       # builds what changed and runs opto's tests
 le shell           # le_shell with them loaded
 ```
@@ -50,7 +50,7 @@ submodule. `AGENTS.md` has the conventions for working on opto, and
 le add opto --github SynthoSilicon/opto --rev <commit> --allow-unsigned
 ```
 
-The project also needs sta, liberty and upf, as `le_project.toml` here has
+The project also needs sta and upf, as `le_project.toml` here has
 them. In C++, `opto/simplify.hpp` has the command as a function.
 
 ## License

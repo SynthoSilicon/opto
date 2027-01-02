@@ -9,7 +9,7 @@ namespace opto
     namespace
     {
         // A cell as one library has it.
-        Cell of_library(const le::Root &root, const liberty::CompiledCell &cell)
+        Cell of_library(const le::Root &root, const le::liberty::CompiledCell &cell)
         {
             Cell out{.area = cell.area, .library = &cell};
             if (cell.register_class != le::LibertyRegisterClass::NONE || cell.is_clock_gate)
@@ -24,7 +24,7 @@ namespace opto
             }
             if (input < 0 || output < 0)
                 return out;
-            const liberty::CompiledPin &z = cell.pins[std::size_t(output)];
+            const le::liberty::CompiledPin &z = cell.pins[std::size_t(output)];
             if (!z.function || z.three_state || z.function->variables() != std::vector<std::string>{cell.pins[std::size_t(input)].name})
                 return out;
             const bool low = z.function->evaluate(0), high = z.function->evaluate(1);
@@ -65,7 +65,7 @@ namespace opto
     {
         std::optional<Cell> found;
         for (const auto &library : libraries_->libraries())
-            if (const liberty::CompiledCell *cell = library->cell(name))
+            if (const le::liberty::CompiledCell *cell = library->cell(name))
             {
                 const Cell other = of_library(root_, *cell);
                 if (!found)
@@ -114,7 +114,7 @@ namespace opto
         if (cell.library)
         {
             // Cells have few pins: looking along them beats hashing the name.
-            for (const liberty::CompiledPin &p : cell.library->pins)
+            for (const le::liberty::CompiledPin &p : cell.library->pins)
                 if (p.name == pin.name)
                     switch (p.direction)
                     {
@@ -127,7 +127,7 @@ namespace opto
                     case le::LibertyPinDirection::INTERNAL:
                         return PinRole::unknown;
                     }
-            for (const liberty::CompiledPgPin &p : cell.library->pg_pins)
+            for (const le::liberty::CompiledPgPin &p : cell.library->pg_pins)
                 if (p.name == pin.name)
                     return PinRole::supply;
         }

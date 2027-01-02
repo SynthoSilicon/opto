@@ -50,7 +50,7 @@ proc cells {} {
 
 expect_error "no schematic" "opto_simplify: there is no current schematic" {opto_simplify}
 
-liberty_read [file join [liberty::test_data] sta_tt_0p9v_nldm.lib]
+read_liberty [file join $::env(LE_LIBERTY_TEST_DATA_DIR) sta_tt_0p9v_nldm.lib]
 set file [file tempfile path opto.v]
 puts $file {
 module top(input clk, input d, output q);
@@ -66,7 +66,7 @@ module top(input clk, input d, output q);
 endmodule
 }
 close $file
-read_verilog -netlist -library work [file join [liberty::test_data] cells.v] $path
+read_verilog -netlist -library work [file join $::env(LE_LIBERTY_TEST_DATA_DIR) cells.v] $path
 file delete $path
 link
 current_schematic [get_schematics -of design:top]
@@ -160,7 +160,7 @@ module twice(input clk, input d, output q);
 endmodule
 }
 close $file
-read_verilog -netlist -library twice [file join [liberty::test_data] cells.v] $path
+read_verilog -netlist -library twice [file join $::env(LE_LIBERTY_TEST_DATA_DIR) cells.v] $path
 file delete $path
 link
 current_schematic [get_schematics -of design:twice/twice]

@@ -543,6 +543,7 @@ EXPECT_NEAR(report.rows.front().area - report.rows.back().area, 9 * buffer_area(
             text += std::format("wire y{0}, o{0}; BUF_X1 u{0} (.A(x), .Z(y{0})); NAND2_X1 g{0} (.A(y{0}), .B(b), .Z(o{0}));\n", i);
         Netlist n(text + "NAND2_X1 last (.A(x), .B(b), .Z(z));\nendmodule\n");
         const std::string before = n.dump();
+        const auto libraries = n.ctx.read().liberty_libraries();
         le::ext::registry().add_mutation_listener(&hear);
         heard = {.listening = true};
         const SimplifyReport report = n.simplified();
@@ -551,6 +552,7 @@ EXPECT_NEAR(report.rows.front().area - report.rows.back().area, 9 * buffer_area(
         EXPECT_EQ(report.buffers, std::size_t(buffers));
         EXPECT_FALSE(heard.everything);
         EXPECT_GT(heard.changes, le::ChangeLog::kCapacity);
+        EXPECT_EQ(n.ctx.read().liberty_libraries(), libraries); // not compiled again
         EXPECT_EQ(n.at("g7", "A"), "x");
         n.ctx.write().undo();
         EXPECT_EQ(n.dump(), before);

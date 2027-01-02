@@ -6,7 +6,7 @@ proc measure {name script} { report ${name}_s [expr {[lindex [time {uplevel 1 $s
 
 set work $env(OPTO_BENCH_WORK)
 create_technology -database_units_microns 1000
-liberty_read [file join $env(OPTO_BENCH_DATA) __Nangate NangateOpenCellLibrary_typical_ccs.lib]
+read_liberty [file join $env(OPTO_BENCH_DATA) __Nangate NangateOpenCellLibrary_typical_ccs.lib]
 
 # Verilog stubs of the library's cells, so the netlist reads.
 set stubs [file join $work stubs.v]

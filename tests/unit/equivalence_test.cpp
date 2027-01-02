@@ -22,8 +22,7 @@ namespace opto::test
         Signature signature(const Netlist &n)
         {
             const le::ext::ReadView view = n.ctx.read();
-            auto liberty_ctx = n.ctx.other("liberty");
-            Cells cells(view.root(), liberty::libraries(*liberty_ctx, view.root()));
+            Cells cells(view.root(), view.liberty_libraries());
             std::vector<Index> numbers;
             Observed observed;
             const auto module = Module::read(view.root(), cells, n.top, numbers, &observed);

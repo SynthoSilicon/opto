@@ -24,11 +24,11 @@ le_add_extension(opto
     TCL_SOURCES   tcl/opto_tcl.cpp
 )
 
-get_target_property(opto_liberty_data liberty_core LIBERTY_TEST_DATA_DIR)
+get_target_property(opto_liberty_data liberty LE_LIBERTY_TEST_DATA_DIR)
 if(TARGET opto_tests)
     target_include_directories(opto_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src")
     target_compile_definitions(opto_tests PRIVATE
-        # The liberty extension's synthetic libraries and cells.v.
+        # Layout Engine's synthetic libraries and cells.v.
         LIBERTY_TEST_DATA_DIR="${opto_liberty_data}"
         # constraints_test.cpp compares its lists with every class of the schema.
         OPTO_EDIT_TYPES="${PROJECT_BINARY_DIR}/generated/api/edit_types.hpp")

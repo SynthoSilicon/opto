@@ -118,5 +118,5 @@ full. sta only times what a row's removals affect, so each row's time depends on
 | Another 2,000 cells | 2.2 |
 | All 47,214 cells at once, as by default | 26 to 32 |
 
-Ten rows, `-timing_every 4721`, take 62 s in all. `undo` is quick, but the next timing
+Ten rows, `-timing_every 4721`, take 56 s in all. `undo` is quick, but the next timing
 after it is a full one.
