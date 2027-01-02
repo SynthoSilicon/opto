@@ -45,3 +45,8 @@ if {[file exists $spef]} {
 measure first_timing { sta_run }
 measure simplify_timed { opto_simplify }
 measure undo_timed { undo }
+measure timing_after_undo { sta_run }
+
+# Each row between is a timing update of its own: a tenth of the cells to remove at a time.
+set every [expr {max($removed / 10, 1)}]
+measure simplify_ten_rows { opto_simplify -timing_every $every }

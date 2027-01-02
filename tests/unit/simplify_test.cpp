@@ -519,6 +519,43 @@ EXPECT_NEAR(report.rows.front().area - report.rows.back().area, 9 * buffer_area(
         EXPECT_EQ(n.dump(), after);
     }
 
+    // What listeners, such as sta's, hear of the edits.
+    struct Heard
+    {
+        bool listening = false;
+        bool everything = false;
+        std::size_t changes = 0;
+    } heard;
+    void hear(le::ext::ExtensionContext &, const le::ext::MutationEvent &event)
+    {
+        if (!heard.listening)
+            return;
+        heard.everything = heard.everything || event.everything;
+        heard.changes += event.changes.size();
+    }
+
+    // One net's buffers go together, and are more changes than the change log holds: each is heard of all the same.
+    TEST(Simplify, TellsListenersOfEachChange)
+    {
+        constexpr int buffers = 20000;
+        std::string text = "module top(input a, input b, output z);\nwire x; NAND2_X1 g (.A(a), .B(b), .Z(x));\n";
+        for (int i = 0; i < buffers; ++i)
+            text += std::format("wire y{0}, o{0}; BUF_X1 u{0} (.A(x), .Z(y{0})); NAND2_X1 g{0} (.A(y{0}), .B(b), .Z(o{0}));\n", i);
+        Netlist n(text + "NAND2_X1 last (.A(x), .B(b), .Z(z));\nendmodule\n");
+        const std::string before = n.dump();
+        le::ext::registry().add_mutation_listener(&hear);
+        heard = {.listening = true};
+        const SimplifyReport report = n.simplified();
+        (void)n.ctx.read(); // what is still to be told is told now
+        heard.listening = false;
+        EXPECT_EQ(report.buffers, std::size_t(buffers));
+        EXPECT_FALSE(heard.everything);
+        EXPECT_GT(heard.changes, le::ChangeLog::kCapacity);
+        EXPECT_EQ(n.at("g7", "A"), "x");
+        n.ctx.write().undo();
+        EXPECT_EQ(n.dump(), before);
+    }
+
     TEST(Simplify, IsTheSameSavedAndRead)
     {
         Netlist n(blocks);

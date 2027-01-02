@@ -303,6 +303,10 @@ Each has a page in `docs/`; `docs/SIMPLIFY.md` is the first.
   - says what it costs, as big-O and as measured by `tools/bench.py`, in its
     page. Measure before and after a change for speed.
   - is one undo step, and an error changes nothing.
+  - edits through several write views when it changes much, all in its one
+    transaction (`Edits` in `simplify.cpp`). Listeners are told when a view opens, and
+    if more changed than the change log holds (`le::ChangeLog::kCapacity`), only that
+    anything may have: sta then times the whole design.
   - leaves an instance marked `dont_touch`, with everything inside it, as it is,
     and only exchanges a `size_only` one for another size of the same cell. Layout
     Engine's edits refuse neither.

@@ -20,5 +20,5 @@ opto = { path = "." }
 # is a git submodule: its commit is the pin.
 sta = { path = "third_party/sta/sta" }
 # What sta's own le_project.toml pins.
-liberty = { github = "SynthoSilicon/liberty", rev = "72633b1ed28a1558e58692a4f266b678ae1d097f", allow_unsigned = true }
+liberty = { github = "SynthoSilicon/liberty", rev = "07e8a20afc8e55307a904dcaa18113920ff1fee4", allow_unsigned = true }
 upf = { github = "SynthoSilicon/upf", rev = "a1e9e62a9570355a69bbcd06ac489a842fca66fd", allow_unsigned = true }
