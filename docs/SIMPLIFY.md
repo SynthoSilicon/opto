@@ -108,7 +108,15 @@ Measured with `tools/bench.py` on a 32-thread PC (one thread is used), without t
 
 The time grows a little faster than the design, which the number of steps doesn't: a small design probably fits the processor's caches better.
 
-Timing costs more. The first design with a million cells takes 28 s to time, and as long again
-after any removal: sta only updates its netlist for
-deleted cells that were the last ones added, and otherwise times everything again. So by
-default the design is timed before and after only.
+Timing costs more. The first design with a million cells takes 24 to 28 s to time in
+full. sta only times what a row's removals affect, so each row's time depends on them:
+
+| Rows of the first design, 1,007,049 cells | Seconds each |
+|---|--:|
+| One with the clock tree in it: every register's clock changes | 25 |
+| Another 4,700 cells | 4 |
+| Another 2,000 cells | 2.2 |
+| All 47,214 cells at once, as by default | 26 to 32 |
+
+Ten rows, `-timing_every 4721`, take 62 s in all. `undo` is quick, but the next timing
+after it is a full one.

@@ -12,7 +12,10 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
+#include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 
@@ -284,41 +287,6 @@ namespace opto
             return std::span(list).subspan(from, plan.steps[steps.end - 1].*end - from);
         }
 
-        std::expected<void, std::string> apply(le::ext::WriteView &view, const Design &design, const Batch &batch, const PhysicalObjects &physical, SimplifyReport &report)
-        {
-            const le::Root &root = view.root();
-            std::vector<le::InstanceId> instances;
-            std::vector<le::NetId> nets;
-            std::vector<le::PlacementId> placements;
-            for (const Batch::Part &steps : batch.parts)
-            {
-                const Work &work = design.modules[steps.module];
-                for (const auto &[pin, net] : part(work.plan.move, work.plan, steps, &ModulePlan::Step::move))
-                    if (auto done = view.update_pin(pin, {.net = net}); !done)
-                        return done;
-                for (const auto &[net, to] : part(work.plan.join, work.plan, steps, &ModulePlan::Step::join))
-                    if (auto done = view.update_net(net, {.joined_to = to}); !done)
-                        return done;
-                for (const Gone &gone : part(work.gone, work.plan, steps, &ModulePlan::Step::remove))
-                {
-                    instances.push_back(gone.instance);
-                    std::ranges::copy(root.get_instance_placements(gone.instance), std::back_inserter(placements));
-                    (gone.inverter ? report.inverters : report.buffers) += work.places;
-                }
-                std::ranges::copy(part(work.plan.drop, work.plan, steps, &ModulePlan::Step::drop), std::back_inserter(nets));
-            }
-            report.placements += placements.size();
-            report.routes += physical.routes.size();
-            report.global_routes += physical.global_routes.size();
-            report.parasitics += physical.parasitics.size();
-            return view.delete_placement_batch(placements)
-                .and_then([&] { return view.delete_route_batch(physical.routes); })
-                .and_then([&] { return view.delete_global_route_batch(physical.global_routes); })
-                .and_then([&] { return view.delete_net_parasitics_batch(physical.parasitics); })
-                .and_then([&] { return view.delete_instance_batch(instances); })
-                .and_then([&] { return view.delete_net_batch(nets); });
-        }
-
         // Whether nobody else changed the netlist since `since`, as a listener could between two views.
         bool untouched(const le::ChangeLog &log, std::uint64_t since)
         {
@@ -330,6 +298,113 @@ namespace opto
                 same = same && entry.klass != Instance && entry.klass != Pin && entry.klass != Net && entry.klass != Port && entry.klass != Schematic && entry.klass != Design;
             });
             return same;
+        }
+
+        // The edits of one row, over as many write views as it takes. Listeners hear of changes when a view opens or
+        // the command ends, and of more than the change log holds only that anything may have changed: sta would time
+        // the whole design again.
+        class Edits
+        {
+        public:
+            /// @brief Objects to change in one go.
+            static constexpr std::size_t piece = 4096;
+
+            Edits(le::ext::ExtensionContext &ctx, std::uint64_t &as_read) : ctx_(ctx), as_read_(as_read) {}
+            ~Edits() { close(); }
+            Edits(const Edits &) = delete;
+            Edits &operator=(const Edits &) = delete;
+
+            // The view to edit through, a new one once the last has many changes. An error if something else edited in between.
+            std::expected<le::ext::WriteView *, std::string> view()
+            {
+                if (view_ && view_->root().change_log().end_sequence() - as_read_ >= many)
+                    close();
+                if (!view_)
+                {
+                    view_.reset(new le::ext::WriteView(ctx_.write("opto_simplify")));
+                    if (!untouched(view_->root().change_log(), as_read_))
+                        return std::unexpected(std::string("something else changed the netlist meanwhile"));
+                }
+                return view_.get();
+            }
+
+            // Calls `edit(view, part)` for each part of `list`.
+            template <class T, class Edit>
+            std::expected<void, std::string> each(std::span<const T> list, const Edit &edit)
+            {
+                for (std::size_t from = 0; from < list.size(); from += piece)
+                {
+                    const auto to = view();
+                    if (!to)
+                        return std::unexpected(to.error());
+                    if (auto done = edit(**to, list.subspan(from, std::min(piece, list.size() - from))); !done)
+                        return done;
+                }
+                return {};
+            }
+
+        private:
+            static constexpr std::uint64_t many = le::ChangeLog::kCapacity / 4;
+
+            void close()
+            {
+                if (view_)
+                    as_read_ = view_->root().change_log().end_sequence();
+                view_.reset();
+            }
+
+            le::ext::ExtensionContext &ctx_;
+            std::uint64_t &as_read_;
+            std::unique_ptr<le::ext::WriteView> view_; // a view can't be moved
+        };
+
+        std::expected<void, std::string> apply(Edits &edits, const Design &design, const Batch &batch, const PhysicalObjects &physical, SimplifyReport &report)
+        {
+            using View = le::ext::WriteView;
+            std::vector<le::InstanceId> instances;
+            std::vector<le::NetId> nets;
+            for (const Batch::Part &steps : batch.parts)
+            {
+                const Work &work = design.modules[steps.module];
+                auto moved = edits.each(part(work.plan.move, work.plan, steps, &ModulePlan::Step::move), [](View &view, auto moves) -> std::expected<void, std::string>
+                                        {
+                    for (const auto &[pin, net] : moves)
+                        if (auto done = view.update_pin(pin, {.net = net}); !done)
+                            return done;
+                    return {}; });
+                if (!moved)
+                    return moved;
+                auto joined = edits.each(part(work.plan.join, work.plan, steps, &ModulePlan::Step::join), [](View &view, auto joins) -> std::expected<void, std::string>
+                                         {
+                    for (const auto &[net, to] : joins)
+                        if (auto done = view.update_net(net, {.joined_to = to}); !done)
+                            return done;
+                    return {}; });
+                if (!joined)
+                    return joined;
+                for (const Gone &gone : part(work.gone, work.plan, steps, &ModulePlan::Step::remove))
+                {
+                    instances.push_back(gone.instance);
+                    (gone.inverter ? report.inverters : report.buffers) += work.places;
+                }
+                std::ranges::copy(part(work.plan.drop, work.plan, steps, &ModulePlan::Step::drop), std::back_inserter(nets));
+            }
+            std::vector<le::PlacementId> placements;
+            auto placed = edits.each(std::span<const le::InstanceId>(instances), [&](View &view, auto some) -> std::expected<void, std::string>
+                                     {
+                placements.clear();
+                for (const le::InstanceId instance : some)
+                    std::ranges::copy(view.root().get_instance_placements(instance), std::back_inserter(placements));
+                report.placements += placements.size();
+                return view.delete_placement_batch(placements); });
+            report.routes += physical.routes.size();
+            report.global_routes += physical.global_routes.size();
+            report.parasitics += physical.parasitics.size();
+            return placed.and_then([&] { return edits.each(std::span(physical.routes), [](View &view, auto some) { return view.delete_route_batch(some); }); })
+                .and_then([&] { return edits.each(std::span(physical.global_routes), [](View &view, auto some) { return view.delete_global_route_batch(some); }); })
+                .and_then([&] { return edits.each(std::span(physical.parasitics), [](View &view, auto some) { return view.delete_net_parasitics_batch(some); }); })
+                .and_then([&] { return edits.each(std::span<const le::InstanceId>(instances), [](View &view, auto some) { return view.delete_instance_batch(some); }); })
+                .and_then([&] { return edits.each(std::span<const le::NetId>(nets), [](View &view, auto some) { return view.delete_net_batch(some); }); });
         }
 
         std::expected<void, std::string> check(le::ext::ExtensionContext &ctx, const Design &design)
@@ -393,9 +468,10 @@ namespace opto
             for (std::size_t b = 0; b < work.size(); ++b)
             {
                 {
-                    le::ext::WriteView view = ctx.write("opto_simplify");
-                    if (!untouched(view.root().change_log(), as_read))
-                        return std::unexpected(std::string("something else changed the netlist meanwhile"));
+                    Edits edits(ctx, as_read);
+                    const auto view = edits.view();
+                    if (!view)
+                        return std::unexpected(view.error());
                     if (b == 0)
                     {
                         NetBatches changes;
@@ -403,12 +479,12 @@ namespace opto
                             for (const Batch::Part &steps : work[i].parts)
                                 for (const le::NetId net : part(design.modules[steps.module].plan.changed, design.modules[steps.module].plan, steps, &ModulePlan::Step::changed))
                                     changes.set(net, std::uint32_t(i));
-                        auto found = physical_objects(view, changes, work.size(), design.library_blocks);
+                        auto found = physical_objects(**view, changes, work.size(), design.library_blocks);
                         if (!found)
                             return std::unexpected(std::move(found.error()));
                         physical = std::move(*found);
                     }
-                    if (auto done = apply(view, design, work[b], physical[b], report); !done)
+                    if (auto done = apply(edits, design, work[b], physical[b], report); !done)
                         return std::unexpected(done.error());
                     for (const Batch::Part &steps : work[b].parts)
                         for (const Gone &gone : part(design.modules[steps.module].gone, design.modules[steps.module].plan, steps, &ModulePlan::Step::remove))
@@ -416,7 +492,6 @@ namespace opto
                             design.cells -= design.modules[steps.module].places;
                             design.area -= gone.area * double(design.modules[steps.module].places);
                         }
-                    as_read = view.root().change_log().end_sequence();
                 }
                 if (b + 1 == work.size())
                     if (auto same = check(ctx, design); !same)
